@@ -161,3 +161,72 @@ async def test_gemini_endpoint_routing_supports_aq_vertex_express_and_aiza_studi
     finally:
         await aq_client.close()
         await aiza_client.close()
+
+
+def test_audit_hardening_regression_suite(tmp_path: Path):
+    from vera_bot.guardrails import audit_message, sanitize_body
+    from vera_bot.facts_synthesizer import build_facts_ledger
+
+    app = create_app(Settings(db_path=str(tmp_path / "audit.db"), llm_provider="none"))
+    with TestClient(app) as client:
+        cats, merchs, _, trgs = _seed(client)
+
+        # 1. HEAD /v1/healthz & GET/HEAD / & /v1/context/ trailing slash 400
+        assert client.head("/v1/healthz").status_code == 200
+        assert client.get("/").status_code == 200
+        assert client.head("/").status_code == 200
+        bad = client.post("/v1/context/", json={"scope": "category"})
+        assert bad.status_code == 400
+        assert bad.json()["accepted"] is False
+
+        # 2. Twice "Yes" must NOT trigger auto-reply backoff
+        r1 = client.post(
+            "/v1/reply",
+            json={"conversation_id": "conv_yes_twice", "merchant_id": "m_001_drmeera_dentist_delhi", "from_role": "merchant", "message": "Yes", "turn_number": 2},
+        ).json()
+        r2 = client.post(
+            "/v1/reply",
+            json={"conversation_id": "conv_yes_twice", "merchant_id": "m_001_drmeera_dentist_delhi", "from_role": "merchant", "message": "Yes", "turn_number": 3},
+        ).json()
+        assert r1["action"] == "send" and r2["action"] == "send"
+
+        # 3. Topic pivot after "not interested" stays active; standalone ends without 30d ban
+        rpiv = client.post(
+            "/v1/reply",
+            json={"conversation_id": "conv_piv", "merchant_id": "m_001_drmeera_dentist_delhi", "from_role": "merchant", "message": "Not interested in whitening promo, maybe ultrasonic scaling offer?", "turn_number": 2},
+        ).json()
+        assert rpiv["action"] == "send"
+
+        rdec = client.post(
+            "/v1/reply",
+            json={"conversation_id": "conv_dec", "merchant_id": "m_001_drmeera_dentist_delhi", "from_role": "merchant", "message": "Not interested", "turn_number": 2},
+        ).json()
+        assert rdec["action"] == "end"
+        # Merchant still receives critical compliance alert after soft thread decline
+        t_comp = client.post("/v1/tick", json={"now": "2026-04-26T12:00:00Z", "available_triggers": ["trg_002_compliance_dci_radiograph"]}).json()
+        assert len(t_comp["actions"]) == 1
+
+        # 4. In surgery / evening wait pattern
+        rsurg = client.post(
+            "/v1/reply",
+            json={"conversation_id": "conv_surg", "merchant_id": "m_001_drmeera_dentist_delhi", "from_role": "merchant", "message": "In surgery right now, ping me evening", "turn_number": 2},
+        ).json()
+        assert rsurg["action"] == "wait" and rsurg["wait_seconds"] == 14400
+
+        # 5. Cancelled Phase 3 trigger skipped cleanly
+        cancel_trg = copy.deepcopy(trgs[3])
+        cancel_trg["status"] = "cancelled"
+        client.post("/v1/context", json={"scope": "trigger", "context_id": cancel_trg["id"], "version": 2, "payload": cancel_trg})
+        rcan = client.post("/v1/tick", json={"now": "2026-04-26T12:05:00Z", "available_triggers": [cancel_trg["id"]]}).json()
+        assert rcan["actions"] == []
+
+        # 6. Supply alert regulator hallucination & keycap emoji sanitization & customer biz identity check
+        pharm = merchs[8]
+        sup_trg = [t for t in trgs if t["kind"] == "supply_alert"][0]
+        sup_ledger = build_facts_ledger(cats["pharmacies"], pharm, sup_trg)
+        assert any("unverified_regulator:fda" in v for v in audit_message("Ramesh, urgent FDA batch notice for Apollo Health Plus Pharmacy: atorvastatin.", sup_ledger))
+        assert any("clinical_overstatement" in v for v in audit_message("Ramesh, urgent CDSCO safety alert for Apollo Health Plus Pharmacy: atorvastatin.", sup_ledger))
+        assert sanitize_body("Choose 1️⃣ or 2️⃣") == "Choose 1 or 2"
+        cust_trg = [t for t in trgs if t["kind"] == "wedding_package_followup"][0]
+        cust_ledger = build_facts_ledger(cats["salons"], merchs[2], cust_trg, json.loads((DATASET_DIR / "customers_seed.json").read_text(encoding="utf-8"))["customers"][4])
+        assert "customer_missing_business_identity" in audit_message("Hi Kavya, your trial was in March and you have 196 days left.", cust_ledger)

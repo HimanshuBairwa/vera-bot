@@ -92,7 +92,7 @@ class Settings:
         default_factory=lambda: min(20, max(1, int(os.getenv("MAX_ACTIONS_PER_TICK", "20"))))
     )
     max_llm_concurrency: int = field(
-        default_factory=lambda: max(1, int(os.getenv("MAX_LLM_CONCURRENCY", "6")))
+        default_factory=lambda: max(1, int(os.getenv("MAX_LLM_CONCURRENCY", "4")))
     )
     opt_out_cooldown_days: int = field(
         default_factory=lambda: int(os.getenv("OPT_OUT_COOLDOWN_DAYS", "30"))

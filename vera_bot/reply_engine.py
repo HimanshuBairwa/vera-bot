@@ -43,17 +43,25 @@ AUTO_REPLY_PHRASES = [
     "representative will connect",
 ]
 
-OPT_OUT_PHRASES = [
+HARD_OPT_OUT_PHRASES = [
     "stop messaging",
     "stop sending",
     "stop texting",
+    "stop whatsapp",
     "unsubscribe",
-    "not interested",
+    "opt out",
+    "opt-out",
+    "remove me",
+    "remove my number",
+    "take me off",
+    "delete my number",
     "don't message",
     "dont message",
     "do not message",
     "don't contact",
     "do not contact",
+    "don't whatsapp",
+    "do not whatsapp",
     "leave me alone",
     "useless spam",
     "this is spam",
@@ -61,7 +69,22 @@ OPT_OUT_PHRASES = [
     "band karo",
     "mat bhejo",
     "bakwas",
+    "wrong number",
+    "galat number",
     "no thanks, stop",
+]
+
+SOFT_DECLINE_PHRASES = [
+    "not interested",
+    "no thanks",
+    "nahi chahiye",
+    "pass on this",
+    "skip this",
+]
+
+PIVOT_CUE_PATTERNS = [
+    r"\?",
+    r"\b(maybe|instead|rather|what about|how about|interested in|focus on|prefer|try )\b",
 ]
 
 HOSTILE_INSULT_PHRASES = [
@@ -116,15 +139,12 @@ OFF_TOPIC_PATTERNS = [
 ]
 
 WAIT_PATTERNS = [
-    r"\bbusy right now\b",
-    r"\bcall me later\b",
-    r"\bmessage later\b",
-    r"\btalk later\b",
-    r"\bbaad mein\b",
-    r"\babhi busy\b",
-    r"\bin a meeting\b",
-    r"\bwith a patient\b",
-    r"\bwith a customer\b",
+    r"\b(?:i'?m|am|currently|a bit)\s+busy\b",
+    r"\bbusy\s+(?:right\s+now|at\s+the\s+moment|now|today)\b",
+    r"\bin\s+(?:a\s+)?(?:surgery|ot|opd|session|class|meeting|consult|consultation)\b",
+    r"\bwith\s+(?:a\s+)?(?:patient|patients|client|clients|customer|customers)\b",
+    r"\b(?:call|ping|text|msg|message|reach\s+out|connect|catch\s+up)\s+(?:me\s+)?(?:later|after|in\s+the\s+evening|evening|tonight|tomorrow|next\s+week)\b",
+    r"\b(?:not\s+right\s+now|abhi\s+busy|abhi\s+nahi|baad\s+mein|shaam\s+ko)\b",
     r"\btomorrow\b",
     r"\bnext week\b",
 ]
@@ -166,13 +186,17 @@ def _detect_auto_reply(message: str, conv: ConversationState, ms: MerchantState)
     if any(phrase in low for phrase in AUTO_REPLY_PHRASES):
         return True
 
-    # Identical or near-identical repeated inbound from merchant (same conv or cross-conv)
+    # Only match exact/fuzzy repeats for long canned multi-word messages (never short human "Yes"/"Ok"/"1")
+    if len(norm) < 18:
+        return False
+
     prior_merchant_msgs = [t["body"] for t in conv.turns if t.get("from") not in ("vera", "merchant_on_behalf", "bot")]
     for old in prior_merchant_msgs:
-        if _normalize(old) == norm or difflib.SequenceMatcher(None, _normalize(old), norm).ratio() >= 0.90:
+        old_norm = _normalize(old)
+        if len(old_norm) >= 18 and (old_norm == norm or difflib.SequenceMatcher(None, old_norm, norm).ratio() >= 0.90):
             return True
 
-    if ms.last_auto_reply_norm and (
+    if ms.last_auto_reply_norm and len(ms.last_auto_reply_norm) >= 18 and (
         ms.last_auto_reply_norm == norm
         or difflib.SequenceMatcher(None, ms.last_auto_reply_norm, norm).ratio() >= 0.90
     ):
@@ -183,7 +207,14 @@ def _detect_auto_reply(message: str, conv: ConversationState, ms: MerchantState)
 
 def _detect_opt_out(message: str) -> bool:
     low = message.lower()
-    return any(p in low for p in OPT_OUT_PHRASES)
+    return any(p in low for p in HARD_OPT_OUT_PHRASES)
+
+
+def _detect_soft_decline_without_pivot(message: str) -> bool:
+    low = message.lower()
+    if not any(p in low for p in SOFT_DECLINE_PHRASES):
+        return False
+    return not any(re.search(p, low) for p in PIVOT_CUE_PATTERNS)
 
 
 def _detect_mild_frustration(message: str) -> bool:
@@ -205,8 +236,10 @@ def _detect_wait_request(message: str) -> int | None:
     low = message.lower()
     if not any(re.search(p, low) for p in WAIT_PATTERNS):
         return None
-    if "tomorrow" in low or "next week" in low:
+    if "tomorrow" in low or "next week" in low or "kal" in low:
         return 86400
+    if "evening" in low or "tonight" in low or "shaam" in low or "after " in low:
+        return 14400
     return 7200
 
 
@@ -425,6 +458,16 @@ def _build_deterministic_general_reply(
             )
         return body, "binary_confirm_cancel", "Adapted previous draft immediately per merchant's length/language edit request."
 
+    # Topic pivot ("not interested in X, maybe Y?")
+    if any(p in low for p in SOFT_DECLINE_PHRASES) and any(re.search(p, low) for p in PIVOT_CUE_PATTERNS):
+        matched_cat_offer = next((o for o in ledger.active_offers + ledger.suggested_catalog_offers if any(tok in low for tok in re.findall(r"[a-z]{4,}", o.lower()))), None)
+        pivot_focus = matched_cat_offer or (ledger.suggested_catalog_offers[0] if ledger.suggested_catalog_offers else "your focused service offer")
+        body = (
+            f"Fair enough, {sal} — dropping that angle right away. For {biz} ({loc}), let's pivot straight to "
+            f"\"{pivot_focus}\" instead. Reply CONFIRM if you want me to draft the GBP + customer post around it."
+        )
+        return body, "binary_confirm_cancel", "Honored topic decline and immediately pivoted to merchant's requested alternative."
+
     # Skepticism / time / cost objection
     if any(w in low for w in ("no time", "too busy", "expensive", "costly", "don't read", "doesnt work", "doesn't work", "already")):
         cmp_bit = ledger.peer_comparisons[0] if ledger.peer_comparisons else f"{perf.get('views', 0)} monthly views"
@@ -581,6 +624,14 @@ async def handle_reply(
             rationale="Merchant explicitly opted out / asked to stop; closing conversation and suppressing outreach for 30 days.",
         )
 
+    if _detect_soft_decline_without_pivot(req.message):
+        conv.status = "ended"
+        store.save_conversation(conv)
+        return ReplyResponse(
+            action="end",
+            rationale="Merchant politely declined this specific topic without pivoting; ending this thread cleanly while keeping critical account alerts eligible.",
+        )
+
     if _detect_mild_frustration(req.message) and not _detect_off_topic(req.message):
         prior_apologies = sum(1 for b in conv.bot_bodies() if "apolog" in b.lower())
         if prior_apologies >= 1:
@@ -655,7 +706,7 @@ async def handle_reply(
                 ledger,
                 avoid_bodies=avoid_bodies,
                 forbid_qualifying=commitment,
-                check_numbers=False,  # allow conversational price/tier summaries tied to prompt
+                check_numbers=True,
             )
             # Also enforce zero qualifying regex when commitment is active
             if commitment and any(q in cand.lower() for q in QUALIFYING_PHRASES):

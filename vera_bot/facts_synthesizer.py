@@ -107,6 +107,8 @@ def resolve_customer_recipient(customer: dict[str, Any] | None) -> dict[str, Any
         phone is not None
         and channel != "none_recorded"
         and opt_in is not False
+        and consent.get("opted_in") is not False
+        and prefs.get("whatsapp_opt_in") is not False
         and opted_in_at is not None
         and not raw_name.startswith("(")
     )
@@ -488,9 +490,14 @@ def build_facts_ledger(
     )
 
     digest = category.get("digest") or []
-    matched_digest, new_digest_items = _select_best_digest_item(
+    raw_matched_digest, new_digest_items = _select_best_digest_item(
         digest, trigger, merchant, new_digest_ids or []
     )
+    matched_digest = None
+    if raw_matched_digest:
+        matched_digest = dict(raw_matched_digest)
+        if isinstance(matched_digest.get("summary"), str):
+            matched_digest["summary"] = matched_digest["summary"].replace(" (numbers in alert)", "").strip()
     p_lib = category.get("patient_content_library") or []
     matched_p_content, p_matches_hist = _match_patient_content(p_lib, history_focus, matched_digest, trigger)
 
@@ -625,6 +632,20 @@ def _extract_allowed_numbers(*objs: Any) -> set[str]:
             extra.add(f"{f:.0f}")
         except ValueError:
             pass
+    # Also permit derived differences from verified payload/perf/peer metrics (e.g., milestone gap)
+    try:
+        cat, merch, trig = objs[0], objs[1], objs[2]
+        t_pay = (trig or {}).get("payload") or {}
+        if t_pay.get("milestone_value") is not None and t_pay.get("value_now") is not None:
+            extra.add(str(abs(int(t_pay["milestone_value"]) - int(t_pay["value_now"]))))
+        perf = (merch or {}).get("performance") or {}
+        peer = (cat or {}).get("peer_stats") or {}
+        if perf.get("calls") is not None and peer.get("avg_calls_30d") is not None:
+            extra.add(str(abs(int(perf["calls"]) - int(peer["avg_calls_30d"]))))
+        if perf.get("views") is not None and peer.get("avg_views_30d") is not None:
+            extra.add(str(abs(int(perf["views"]) - int(peer["avg_views_30d"]))))
+    except Exception:
+        pass
     # Benign conversational micro-effort / choice numbers always allowed ("1", "2", "3", "5", "10", "24", "48", "90")
     extra.update({"1", "2", "3", "4", "5", "7", "10", "15", "24", "30", "48", "60", "90"})
     return nums | extra

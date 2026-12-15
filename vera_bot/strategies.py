@@ -117,9 +117,10 @@ def select_strategy(ledger: VerifiedFactsLedger) -> StrategyPlaybook:
             recommended_cta="binary_yes_no" if kind != "research_digest" else "open_ended",
             compulsion_levers=["exact_source_citation", "merchant_cohort_fit", "effort_externalization"],
             strategic_angle=(
-                "Cite the exact source, circular, trial size, or deadline from the matched digest item (or newly "
-                "injected Phase 3 digest update!). Tie it explicitly to this merchant's customer cohort or setup, "
-                "use category-authentic peer tone, and offer to draft the patient/customer asset or SOP checklist."
+                "Cite the source, circular, trial sample size, or deadline conversationally in natural WhatsApp prose "
+                "(NEVER write robotic parenthetical paper headers like '(p.14, trial N=2100)'). Always include exact "
+                "merchant cohort counts (e.g. '124 high-risk adult patients') if present and matched_patient_content "
+                "for their recent history focus, offering a ready patient/SOP draft."
             ),
         )
 
@@ -130,9 +131,11 @@ def select_strategy(ledger: VerifiedFactsLedger) -> StrategyPlaybook:
             recommended_cta="binary_yes_no",
             compulsion_levers=["batch_urgency", "bounded_risk_clarity", "derived_patient_count"],
             strategic_angle=(
-                "Urgent, calm, clinical pharmacist-to-partner alert. State exact molecule, manufacturer, and affected "
-                "batch codes from context (if present; never invent batch numbers!). Tie to their chronic_rx_count "
-                "and offer to prepare the customer notification + replacement workflow immediately."
+                "Calm, trustworthy pharmacist-to-partner alert naming their business_name, exact molecule, manufacturer, "
+                "and affected batch codes from context. Strictly preserve the clinical framing in matched_digest_item "
+                "(e.g., if it states sub-potency with 'no safety risk beyond suboptimal LDL control', NEVER call it a "
+                "critical 'safety alert' or invent regulator names like CDSCO/FDA unless present in context). Tie to "
+                "chronic_rx_count and offer to draft patient replacement steps."
             ),
         )
 
@@ -144,14 +147,14 @@ def select_strategy(ledger: VerifiedFactsLedger) -> StrategyPlaybook:
             recommended_cta="binary_yes_no",
             compulsion_levers=["contrarian_data_insight", "loss_aversion", "active_offer_leverage"],
             strategic_angle=(
-                "Interpret the match day using category digest intelligence! "
+                "Interpret the match day using category digest intelligence! Never invent source labels like 'magicpin data'. "
                 + (
-                    "This is a WEEKEND/Saturday match (is_weeknight=false): digest shows Saturday IPL shifts orders to "
-                    "home-watch parties and cuts dine-in restaurant covers ~12% vs Saturday average! Advise SKIPPING a "
-                    "dine-in promo today and instead pushing their active offer as a delivery special."
+                    "This is a WEEKEND/Saturday match (is_weeknight=false): Saturday IPL shifts orders to "
+                    "home-watch parties and cuts dine-in restaurant covers ~12%! Advise SKIPPING a dine-in push tonight "
+                    "and explicitly name their active_offers_live_now item (if present) or top catalog offer adapted as a delivery special."
                     if is_weeknight is False
                     else "Check whether it is a weeknight (+18% covers opportunity) or weekend (-12% dine-in shift) "
-                    "against the category digest and pair with their active offer + quick creative draft."
+                    "against the category digest and pair with their specific active offer + quick creative draft."
                 )
             ),
         )
@@ -239,9 +242,10 @@ def select_strategy(ledger: VerifiedFactsLedger) -> StrategyPlaybook:
             recommended_cta="binary_confirm_cancel",
             compulsion_levers=["complete_drafted_artifact", "zero_homework", "immediate_execution"],
             strategic_angle=(
-                "The merchant ALREADY expressed intent to plan! Do NOT ask more qualifying questions. Immediately "
-                "deliver a concrete, structured starter draft tailored to their business, locality, active offers/AOV, "
-                "and category catalog, and ask for a single CONFIRM or edit."
+                "The merchant ALREADY expressed intent to plan! Do NOT ask qualifying questions or ask 'Shall I confirm?'. "
+                "Immediately deliver a concrete, structured starter draft tailored strictly to their business, locality, "
+                "and VERIFIED active_offers_live_now / suggested_category_offers (NEVER invent unverified dishes, food items, "
+                "or discounted prices). End with 'Reply CONFIRM to set this live, or tell me any edit.'"
             ),
             max_target_chars=520,
         )

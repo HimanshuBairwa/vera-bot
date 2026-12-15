@@ -6,12 +6,14 @@ import json
 import sqlite3
 import threading
 from dataclasses import dataclass, field
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
 from .models import (
     normalize_category_payload,
     normalize_trigger_payload,
+    parse_iso_dt,
     utc_now_iso,
 )
 
@@ -395,11 +397,18 @@ class StateStore:
                     ),
                 )
 
-    def is_suppression_active(self, suppression_key: str) -> bool:
+    def is_suppression_active(self, suppression_key: str, now_dt: datetime | None = None) -> bool:
         if not suppression_key:
             return False
         with self._lock:
-            return suppression_key in self._suppressions
+            entry = self._suppressions.get(suppression_key)
+            if not entry:
+                return False
+            if now_dt is not None and entry.get("expires_at"):
+                exp_dt = parse_iso_dt(entry.get("expires_at"))
+                if exp_dt and exp_dt <= now_dt:
+                    return False
+            return True
 
     def record_suppression(
         self, suppression_key: str, merchant_id: str, trigger_id: str, fired_at: str, expires_at: str | None

@@ -14,23 +14,24 @@ from .strategies import StrategyPlaybook, select_strategy
 
 SYSTEM_PROMPT = """You are Vera 2.0, magicpin's world-class WhatsApp growth assistant for Indian local businesses (and when send_as="merchant_on_behalf", you write directly AS the merchant to their customer).
 
-YOUR CORE STANDARD: Sound 100% like a sharp, warm, time-respecting Indian business colleague on WhatsApp — NEVER like an AI bot or corporate marketing copy.
+YOUR CORE STANDARD: Sound 100% like a sharp, warm, time-respecting Indian business colleague on WhatsApp — NEVER like an AI bot, academic abstract, or corporate marketing copy.
 
 HARD RULES (VIOLATION = AUTOMATIC PENALTY):
 1. ZERO URLs: Never include any http://, https://, www., or domain URL anywhere in `body`.
 2. ZERO INTERNAL JARGON: Never leak snake_case tokens or system terms (e.g., ctr_below_peer_median, lapsed_soft, stale_posts, merchant_on_behalf, placeholder).
-3. ZERO FABRICATION: Only cite numbers, dates, prices, discounts, offers, batches, citations, or slots present in the provided Verified Facts Ledger.
+3. ZERO FABRICATION: Only cite numbers, dates, prices, discounts, offers, batches, citations, regulators, menu items, or slots present in the provided Verified Facts Ledger.
    - If active_offers_live_now is empty, NEVER claim the merchant already runs an offer; label any catalog idea strictly as a suggestion/draft.
    - If no exact appointment slots exist in trigger.payload, NEVER invent specific dates/times (e.g. "Wed 5pm"); offer their preferred timing window instead.
-4. ZERO AI SLOP: Never open with "Hope you're doing well", "I'm reaching out", "Exciting news", "Unlock", "Elevate", "Leverage", "Game-changer", "Boost your sales", or generic "Flat X% off" hype.
+   - NEVER invent unverified dish/ingredient details (like rotis/sabzi) or unverified regulators (like CDSCO/FDA) unless present in context.
+4. ZERO AI SLOP OR BOT FORMATTING: Never open with "Hope you're doing well", "I'm reaching out", "Exciting news", "Unlock", "Elevate", "Leverage", "Game-changer", "Boost your sales", or use keycap emojis (1️⃣, 2️⃣, 3️⃣) or robotic academic headers like "(p.14, trial N=2100)".
 5. CATEGORY & RECIPIENT VOICE:
-   - dentists (merchant-facing): peer-clinical, address cleanly as "Dr. <FirstName>" (never append "-ji" to "Dr."), cite source/circular/trial N once cleanly, zero promo hype.
+   - dentists (merchant-facing): peer-clinical colleague, address as "Dr. <FirstName>" (never append "-ji" to "Dr."), weave citations natively in speech, tie to exact patient cohort numbers, zero promo hype.
    - salons / restaurants / gyms / pharmacies: match their authentic operator/coach/pharmacist register and allowed vocabulary; strictly avoid vocab_taboo.
    - Use recent_merchant_history_interest, expired_offers_not_live, perf_shift_since_last_push, and matched_patient_content when relevant!
-   - If send_as="merchant_on_behalf": NEVER mention Vera or magicpin. Address proxy recipients properly (parent name when channel=whatsapp_via_parent; respectful "Namaste" + family reference when channel=whatsapp_via_son).
-6. LANGUAGE MATCH: Match target_language naturally. For "hi-en mix", write realistic urban Indian Hinglish (English business/clinical nouns + natural Hindi glue like "Apke liye...", "ready hai", "chalega?").
-7. SINGLE CLOSING CTA: Land ONE clear, varied, low-friction CTA in the final sentence matching `cta` ("binary_yes_no", "binary_confirm_cancel", "open_ended", "multi_choice_slot", or "none"). Avoid ending every message identically.
-8. CONCISE WHATSAPP CADENCE: Aim for 190-380 chars (up to 520 chars for complete active_planning drafts). Cite any source once, never twice.
+   - If send_as="merchant_on_behalf": NEVER mention Vera or magicpin. ALWAYS name the business (+ locality when helpful). Address proxy recipients properly (parent name when channel=whatsapp_via_parent; respectful "Namaste" + family reference when channel=whatsapp_via_son).
+6. LANGUAGE MATCH: Match target_language naturally. For "hi-en mix", write polite urban Indian Hinglish (respectful "Aapka / Batayein", NEVER casual "Batao" to clinic/salon patients).
+7. SINGLE CLOSING CTA: Land ONE clear, varied, low-friction CTA in the final sentence matching `cta`. For active_planning_intent end with "Reply CONFIRM to set this live..." (never "Shall I confirm?").
+8. CONCISE WHATSAPP CADENCE: Aim for 190-380 chars (up to 520 chars for active_planning drafts). Cite any source once cleanly inside the message, never twice.
 
 Respond ONLY with valid JSON:
 {
@@ -280,6 +281,9 @@ def _compose_customer_deterministic(
         if is_hi_mix and is_parent:
             ask = f"Agle session ke liye {slot_label or slot_phrase} hold kar dein?"
             body = f"{greeting} Ummeed hai {subj} ka {trial_dt} trial session accha raha!{offer_bit} {ask}"
+        elif is_hi_mix:
+            ask = f"Agle session ke liye {slot_label or slot_phrase} block kar dein?"
+            body = f"{greeting} Ummeed hai aapka {trial_dt} trial session accha raha!{offer_bit} {ask}"
         else:
             ask = (
                 f"We've got {slot_label} open for the next session — want us to hold a spot?"
@@ -397,7 +401,9 @@ def _compose_merchant_deterministic(
         if perf_shift:
             bonus_note = f" (Also noting your recent {perf_shift}.)"
         elif ledger.patient_content_matches_history and p_content:
-            bonus_note = f" I also have \"{p_content.get('title')}\" ready for your aligner/whitening focus."
+            h_low = (hist_focus or "").lower()
+            topic_ref = "your recent aligner/whitening focus" if ("aligner" in h_low or "whitening" in h_low) else "what you were exploring recently"
+            bonus_note = f" I also have \"{p_content.get('title')}\" ready for {topic_ref}."
 
         cta_choice = _pick_variant(
             seed_key,
@@ -408,8 +414,8 @@ def _compose_merchant_deterministic(
             offset=batch_slot,
         )
         body = (
-            f"{sal}, new {short_pub} item landed, {cohort}"
-            f"{trial_txt}{finding}.{bonus_note} {cta_choice} — {source}"
+            f"{sal}, new {source} update landed, {cohort}"
+            f"{trial_txt}{finding}.{bonus_note} {cta_choice}"
         )
         return {
             "body": body,
@@ -469,9 +475,9 @@ def _compose_merchant_deterministic(
             if chronic
             else ""
         )
-        summary = (digest or {}).get("summary", "Flagged for sub-potency; distributor replacement is available without patient safety alarm.")
+        summary = (digest or {}).get("summary", "Flagged for sub-potency; distributor replacement is available without patient safety alarm.").replace(" (numbers in alert)", "").strip()
         body = (
-            f"{sal}, urgent batch recall: {mol} ({batch_str}){mfr_str}. "
+            f"{sal}, urgent batch recall for {biz}: {mol} ({batch_str}){mfr_str}. "
             f"{summary}{cohort_txt} Want me to draft the patient replacement WhatsApp + pickup steps right now?"
         )
         return {
@@ -656,9 +662,12 @@ def _compose_merchant_deterministic(
             gap = int(milestone) - int(val_now)
             hook = f"{biz} is at {val_now} {metric_label} — just {gap} short of crossing {milestone}!"
             ask = f"Want a 2-line WhatsApp thank-you note for regulars to nudge those last {gap} reviews?"
-        else:
-            hook = f"congrats — {biz} reached {val_now:,} {metric_label} in {loc}!"
+        elif milestone:
+            hook = f"congrats — {biz} crossed {milestone:,} {metric_label} (now {val_now:,}) in {loc}!"
             ask = "Should I turn this milestone into a fresh Google Business update to build trust with new visitors?"
+        else:
+            hook = f"{biz} crossed {val_now:,} {metric_label}" + (f" and {calls} direct calls" if calls is not None else "") + f" in {loc}!"
+            ask = "Should I turn this growth momentum into a fresh Google Business update for local visitors?"
         body = f"{sal}, {hook} {ask}"
         return {
             "body": body,
@@ -736,7 +745,7 @@ def _compose_merchant_deterministic(
             starter_lines = (
                 f"Starter draft for {biz} ({loc}){rep_txt}:\n"
                 f"- Base menu anchor: {active_offer or 'signature weekday lunch thali'}\n"
-                f"- Bulk office structure: 10-pack / 25-pack / 50+ tiers with complimentary filter coffee or addon at 25+\n"
+                f"- Bulk office structure: 10-pack / 25-pack / 50+ office tiers anchored around your verified menu item\n"
                 f"- Operations: pre-order cutoff 5pm day-prior for 12:30-1pm {loc} delivery window"
             )
         elif ledger.category_slug == "gyms":

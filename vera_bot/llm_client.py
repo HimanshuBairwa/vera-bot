@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import re
 import time
 from typing import Any
@@ -10,6 +11,8 @@ from typing import Any
 import httpx
 
 from .config import DEFAULT_MODELS, Settings
+
+logger = logging.getLogger("vera_bot.llm")
 
 
 class AsyncLLMClient:
@@ -152,12 +155,25 @@ class AsyncLLMClient:
                 if resp.status_code == 200:
                     self._locked_gemini_target_idx = idx
                     data = resp.json()
-                    return data["candidates"][0]["content"]["parts"][0]["text"]
+                    cands = data.get("candidates") or []
+                    parts = ((cands[0].get("content") or {}).get("parts") or []) if cands else []
+                    text_chunks = [
+                        p["text"]
+                        for p in parts
+                        if isinstance(p, dict) and not p.get("thought") and isinstance(p.get("text"), str)
+                    ]
+                    joined = "".join(text_chunks).strip()
+                    if joined:
+                        return joined
+                    last_status = 204
+                    logger.warning("Gemini returned empty candidates/parts for model=%s", m_name)
+                    continue
                 last_status = resp.status_code
-                # Switch endpoint only on auth/route mismatch (401/403/404), never on rate-limit 429
+                logger.warning("Gemini HTTP %s on model=%s target_idx=%s", resp.status_code, m_name, idx)
+                # Switch endpoint only on auth/route mismatch (401/403/404), never on rate-limit 429 or transient 5xx
                 if resp.status_code not in (400, 401, 403, 404):
                     break
-            if last_status not in (404, 429):
+            if last_status not in (404, 429, 500, 502, 503, 504):
                 break
         self._record_failure(last_status)
         return None

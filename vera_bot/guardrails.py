@@ -14,9 +14,11 @@ from .models import VALID_CTAS
 from .strategies import StrategyPlaybook
 
 URL_RE = re.compile(
-    r"(https?://\S+|www\.\S+|\b[a-z0-9-]+\.(?:com|in|org|net|io|co\.in)(?:/\S*)?)",
+    r"(https?://\S+|www\.\S+|\b[a-z0-9-]+\.(?:com|in|org|net|io|co\.in|ly|me)(?:/\S*)?)",
     re.IGNORECASE,
 )
+
+KEYCAP_EMOJI_RE = re.compile(r"([0-9#*])\ufe0f?\u20e3")
 
 AI_SLOP_PHRASES = [
     "hope this message finds you well",
@@ -47,6 +49,10 @@ QUALIFYING_PHRASES = [
     "how about",
     "could you tell",
     "could you share",
+    "what kind of",
+    "which one would you",
+    "should i draft",
+    "want me to draft",
 ]
 
 SAFE_GENERIC_NUMBERS = {
@@ -115,15 +121,30 @@ def audit_message(
     if ledger.send_as == "merchant_on_behalf":
         if re.search(r"\bvera\b", low) or re.search(r"\bmagicpin\b", low):
             violations.append("customer_leak: mentioned Vera/magicpin in merchant_on_behalf message")
+        biz_tokens = [
+            w for w in re.findall(r"[a-z0-9]+", ledger.business_name.lower())
+            if len(w) >= 4 and w not in {"clinic", "salon", "dental", "studio", "fitness", "pharmacy", "cafe", "restaurant"}
+        ]
+        if biz_tokens and not any(tok in low for tok in biz_tokens):
+            violations.append("customer_missing_business_identity")
     elif ledger.category_slug == "dentists" and ledger.owner_first_name:
         if "dr." not in low and "dr " not in low:
             violations.append("missing_dr_prefix_for_dentist")
+
+    if ledger.trigger_kind == "supply_alert":
+        ctx_blob = json.dumps({"digest": ledger.matched_digest_item, "payload": ledger.trigger_payload}).lower()
+        for reg in ("cdsco", "fda"):
+            if re.search(rf"\b{reg}\b", low) and reg not in ctx_blob:
+                violations.append(f"unverified_regulator:{reg}")
+        if "no safety risk" in ctx_blob and "safety alert" in low:
+            violations.append("clinical_overstatement:safety_alert_contradicts_no_safety_risk")
 
     if ledger.trigger_kind in ("research_digest", "regulation_change", "cde_opportunity") and ledger.matched_digest_item:
         src = str(ledger.matched_digest_item.get("source") or "").split(",")[0].strip().lower()
         if src:
             first_word = src.split()[0]
-            acronym = "".join(w[0] for w in src.split() if len(w) > 2 or w not in {"of", "in", "by", "on", "to"})
+            stop_words = {"of", "in", "by", "on", "to", "the", "and", "for", "at"}
+            acronym = "".join(w[0] for w in src.split() if len(w) > 2 and w not in stop_words)
             if first_word not in low and (len(acronym) < 2 or acronym not in low):
                 violations.append(f"missing_source_citation:{src}")
 
@@ -156,6 +177,7 @@ def audit_message(
 def sanitize_body(body: str) -> str:
     """Apply safe cosmetic cleanup without altering factual content."""
     cleaned = URL_RE.sub("", body)
+    cleaned = KEYCAP_EMOJI_RE.sub(r"\1", cleaned)
     cleaned = cleaned.replace(" (numbers in alert)", "")
     cleaned = re.sub(r"[ \t]{2,}", " ", cleaned)
     cleaned = re.sub(r"\n{3,}", "\n\n", cleaned)

@@ -60,7 +60,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @app.exception_handler(RequestValidationError)
     async def validation_exception_handler(request: Request, exc: RequestValidationError):
-        if request.url.path == "/v1/context":
+        if request.url.path.rstrip("/") == "/v1/context":
             return JSONResponse(
                 status_code=400,
                 content={
@@ -71,7 +71,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             )
         return JSONResponse(status_code=422, content={"detail": exc.errors()})
 
-    @app.get("/v1/healthz")
+    @app.api_route("/", methods=["GET", "HEAD"])
+    async def root():
+        return {"status": "ok", "service": "vera-bot", "version": cfg.version}
+
+    @app.api_route("/v1/healthz", methods=["GET", "HEAD"])
     async def healthz():
         return {
             "status": "ok",

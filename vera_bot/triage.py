@@ -58,6 +58,10 @@ def triage_triggers(
             skipped.append((tid, "trigger_not_found"))
             continue
 
+        if str(trg.get("status") or "").lower() in ("cancelled", "canceled", "expired", "suppressed", "done", "completed") or trg.get("disabled") is True:
+            skipped.append((tid, "trigger_inactive_or_cancelled"))
+            continue
+
         # Simulated-time expiry check (ignore pre-delivery historical fixture dates stamped with wall-clock utcnow)
         exp_dt = parse_iso_dt(trg.get("expires_at"))
         deliv_dt = parse_iso_dt(trg_rec.delivered_at if trg_rec else None)
@@ -67,7 +71,7 @@ def triage_triggers(
 
         # Trigger-level suppression dedup
         supp_key = str(trg.get("suppression_key") or "")
-        if supp_key and store.is_suppression_active(supp_key):
+        if supp_key and store.is_suppression_active(supp_key, now_dt=now_dt):
             skipped.append((tid, "suppression_key_already_fired"))
             continue
 
