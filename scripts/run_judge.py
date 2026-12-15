@@ -59,6 +59,21 @@ class SmartGeminiProvider(js.LLMProvider):
                 return out["candidates"][0]["content"]["parts"][0]["text"]
             except urlerror.HTTPError as e:
                 last_err = e
+                if e.code == 429 and self.model != "gemini-3.5-flash-lite":
+                    lite_url = url.replace(self.model, "gemini-3.5-flash-lite")
+                    lite_payload = dict(payload)
+                    lite_gen = dict(payload["generationConfig"])
+                    lite_gen.pop("thinkingConfig", None)
+                    lite_payload["generationConfig"] = lite_gen
+                    try:
+                        resp2 = urlrequest.urlopen(
+                            urlrequest.Request(lite_url, data=json.dumps(lite_payload).encode("utf-8"), headers=headers),
+                            timeout=js.TIMEOUT_LLM,
+                        )
+                        out2 = json.loads(resp2.read().decode("utf-8"))
+                        return out2["candidates"][0]["content"]["parts"][0]["text"]
+                    except Exception:
+                        pass
                 if e.code not in (400, 401, 403, 404):
                     raise
         if last_err:
