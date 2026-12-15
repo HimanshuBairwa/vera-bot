@@ -1,0 +1,19 @@
+services:
+  - type: web
+    name: vera-magicpin-bot
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /v1/healthz
+    envVars:
+      - key: LLM_PROVIDER
+        value: gemini
+      - key: LLM_MODEL
+        value: gemini-3.5-flash
+      - key: LLM_API_KEY
+        sync: false
+      - key: BOT_TEAM_NAME
+        value: Himanshu Kumar Bairwa
+      - key: BOT_CONTACT_EMAIL
+        value: himanshu.kumar_ug23@nsut.ac.in
+      - key: BOT_VERSION
+        value: 3.0.0
